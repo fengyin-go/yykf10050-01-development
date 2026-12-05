@@ -96,3 +96,19 @@ def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResu
     service = require_service(module)
     entry, message = service.run_action(entry_id, payload.action.strip())
     return ActionResult(ok=entry is not None, message=message, entry=entry)
+
+
+@router.patch("/{module}/{entry_id}", response_model=ActionResult)
+def update_entry(module: str, entry_id: int, payload: EntryPayload) -> ActionResult:
+    """更新登记记录（例如签字完成后修改条款草稿）；证据签字快照不受影响。"""
+    service = require_service(module)
+    entry, message = service.update_entry(entry_id, payload.values)
+    return ActionResult(ok=entry is not None, message=message, entry=entry)
+
+
+@router.post("/{module}/{entry_id}/update", response_model=ActionResult)
+def update_entry_alias(module: str, entry_id: int, payload: EntryPayload) -> ActionResult:
+    """POST 形式的更新别名，便于不支持 PATCH 的调用方使用。"""
+    service = require_service(module)
+    entry, message = service.update_entry(entry_id, payload.values)
+    return ActionResult(ok=entry is not None, message=message, entry=entry)

@@ -77,3 +77,41 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 命中证据单与签字闭环
+
+人工复核以「命中证据单」为结论依据。登记含关键词（如「无条件赔偿」）的条款时，
+`ClauseService` 在同一事务内生成风险评估，并由 `app/evidence_engine.py` 按字符区间
+抽取命中证据（无条件 / 赔偿 / 免责修饰等），每条命中独立携带：
+
+- `start` / `end`（或 `起始位置` / `结束位置`）：条款原文的 Unicode 字符半开区间，
+  满足 `原文[start:end] == 命中文字`，可直接切回原文核对；
+- `rule_code` / `rule_source`：该命中自己的规则来源（关键词规则、模式规则、候选规则），
+  重叠命中不合并，各自可查；
+- `适用条文`：规则引用的法规条文（民法典相关条款）；
+- `赔偿原句`：命中所在的赔偿相关原句；
+- `分类规则`：该信号采用的归类口径（如「无条件赔偿」组合信号分类 `CLS-UNCOND-COMP-01`）。
+
+前端新增独立视图 `/evidence`（导航「命中证据」），支持原文区间高亮、展开证据、
+圈选信号、新增覆盖整句的候选证据、更正任意命中范围、对选中证据签字、按签字编号
+反查冻结片段、退回/重新核验，以及风险评估接收结论并核验可采用性。
+条款 / 风险评估 / 人工复核列表行内的「命中证据单」按钮可带上下文深链进入。
+
+专用接口（均在 `app/routers/evidence.py`，先于通用资源路由注册）：
+
+| 方法与路径 | 作用 |
+| --- | --- |
+| `GET /api/evidence/sheet?clause_id=&clause_no=&risk_id=&risk_no=&review_id=&review_no=` | 原文证据视图：原文、句子、命中（区间/来源/条文/原句/分类/重叠）、签字记录 |
+| `POST /api/evidence/hits` | 新增候选/人工命中；`whole_sentence=true` 或 `start/end` 指定区间 |
+| `POST /api/evidence/hits/{证据编号或id}/correct` | 更正某条命中的字符范围并留痕，不影响其他命中 |
+| `POST /api/evidence/sign` | 对指定 `evidence_id`/`证据编号` 签字；冻结原句、区间、规则与分类快照；同一命中已有有效签字时重复提交只回放一次 |
+| `GET /api/evidence/signatures/{签字编号或id}` | 按签字编号查到原来的句子与该信号采用的分类规则（`/api/signatures/...` 为别名） |
+| `POST /api/evidence/signatures/{编号}/actions` | `退回` / `重新核验`；退回后可就同一处再次签字 |
+| `POST /api/risk_result/{评估编号或id}/receive` | 风险评估接收签字结论：按证据单定位原文与命中来源，核验所签解释是否仍可采用（他处更正不影响所选依据；草稿在签字后修改则提示重新核验） |
+| `GET /api/risk_result/{评估编号或id}/conclusion` | 回查最近一次接收核验结果 |
+| `PATCH /api/{module}/{id}` 或 `POST /api/{module}/{id}/update` | 更新记录字段（如签字后修改条款草稿）；签字快照不受影响 |
+
+关键不变量：签字依据只来自请求指定的那一条命中，服务端不会按文字重新匹配其他出处；
+签字记录保存签字时点的原文与原句快照，之后条款草稿或其他命中范围的更正都不会改写它。
+验收场景测试见 `backend/tests/test_evidence_flow.py`。
+

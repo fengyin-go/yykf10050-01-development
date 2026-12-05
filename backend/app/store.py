@@ -12,7 +12,8 @@ from app.seed import SEED_ROWS
 
 class Store:
     def __init__(self):
-        self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
+        default_db = Path(__file__).resolve().parent.parent / "runtime" / "workbench.sqlite3"
+        self.path = Path(os.environ.get("WORKBENCH_DB", str(default_db)))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.active = ContextVar("workbench_transaction", default=None)
         with closing(self.connect()) as db, db:
@@ -45,6 +46,28 @@ class Store:
             finally:
                 self.active.reset(token)
 
+    @contextmanager
+    def edit_many(self, *modules: str):
+        """单个写事务内同时载入并提交多个模块，供跨模块业务（条款->评估->证据）使用。
+
+        yield 一个 ``{模块名: 记录列表}`` 字典，业务代码直接增改列表，
+        退出时统一把所有模块的 JSON 写回，避免嵌套事务抢同一把写锁。
+        """
+        names = tuple(dict.fromkeys(modules))
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            records = {name: self.read(db, name) for name in names}
+            token = self.active.set((db, "*", records))
+            try:
+                yield records
+                for name, rows in records.items():
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(rows, ensure_ascii=False), name),
+                    )
+            finally:
+                self.active.reset(token)
+
     @staticmethod
     def read(db, module):
         row = db.execute(
@@ -59,6 +82,8 @@ class Store:
         active = self.active.get()
         if active:
             db, current, records = active
+            if isinstance(records, dict):
+                return records.get(module, self.read(db, module))
             return records if module == current else self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)

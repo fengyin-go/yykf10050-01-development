@@ -7,6 +7,7 @@ from app.services.clause import ClauseService
 from app.services.risk_model import RiskModelService
 from app.services.risk_result import RiskResultService
 from app.services.review import ReviewService
+from app.services.evidence import EvidenceService, SignatureService
 from app.services.template import TemplateService
 from app.services.gap import GapService
 from app.services.party import PartyService
@@ -29,6 +30,8 @@ SERVICES: dict[str, BaseModuleService] = {
     "risk_model": RiskModelService(),
     "risk_result": RiskResultService(),
     "review": ReviewService(),
+    "evidence": EvidenceService(),
+    "signature": SignatureService(),
     "template": TemplateService(),
     "gap": GapService(),
     "party": PartyService(),

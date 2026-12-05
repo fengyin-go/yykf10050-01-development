@@ -48,6 +48,36 @@ class BaseModuleService:
         with store.edit(self.MODULE):
             return self._create_entry(values)
 
+    def update_entry(
+        self, entry_id: int, values: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, str]:
+        """更新 LIST_FIELDS 中出现的字段；返回 (记录, 消息)。"""
+        with store.edit(self.MODULE):
+            entry = store.find(self.MODULE, entry_id)
+            if entry is None:
+                return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
+            changed: dict[str, Any] = {}
+            for field in self.LIST_FIELDS:
+                if field in values and values.get(field) is not None:
+                    new_value = values.get(field)
+                    if str(new_value) != str(entry.get(field, "")):
+                        entry[field] = new_value
+                        changed[field] = new_value
+            # 允许写入 LIST_FIELDS 之外的受控扩展键（如签字编号），但不覆盖状态机字段。
+            for key, value in values.items():
+                if key in ("id", "status", "pending", "abnormal") or key in self.LIST_FIELDS:
+                    continue
+                if value is not None and key not in entry:
+                    entry[key] = value
+                    changed[key] = value
+            self.after_update(entry, changed)
+            if changed:
+                return entry, f"{self.ENTITY}已更新（{ '、'.join(changed.keys()) }）"
+            return entry, f"{self.ENTITY}内容无变化"
+
+    def after_update(self, entry: dict[str, Any], changed: dict[str, Any]) -> None:
+        pass
+
     def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
         missing = [
             field for field in self.REQUIRED_FIELDS

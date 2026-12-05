@@ -51,6 +51,15 @@
           <td>{{ row.status }}</td>
           <td class="row-actions">
             <button
+              v-if="evidenceLinked"
+              class="link evidence-link"
+              type="button"
+              :data-testid="`evidence-${row.id}`"
+              @click="openEvidence(row)"
+            >
+              命中证据单
+            </button>
+            <button
               v-for="action in meta.actions"
               :key="action"
               class="link"
@@ -95,6 +104,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import {
   createEntry,
@@ -106,7 +116,10 @@ import {
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
+const router = useRouter()
 const meta = moduleMeta(props.moduleKey)
+// 条款 / 风险评估 / 人工复核 三个模块的行都可以直接打开命中证据单定位原文与来源。
+const evidenceLinked = ['clause', 'risk_result', 'review'].includes(meta.key)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
@@ -174,6 +187,21 @@ async function runAction(action: string, row: EntryRow) {
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
   }
+}
+
+function openEvidence(row: EntryRow) {
+  const query: Record<string, string> = {}
+  if (meta.key === 'clause') {
+    query.clause_id = String(row.id)
+    if (row['条款编号']) query.clause_no = String(row['条款编号'])
+  } else if (meta.key === 'risk_result') {
+    query.risk_id = String(row.id)
+    if (row['评估编号']) query.risk_no = String(row['评估编号'])
+  } else if (meta.key === 'review') {
+    query.review_id = String(row.id)
+    if (row['复核编号']) query.review_no = String(row['复核编号'])
+  }
+  void router.push({ path: '/evidence', query })
 }
 
 let requestNumber = 0
